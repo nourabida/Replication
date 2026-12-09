@@ -1,0 +1,163 @@
+---
+title: "The Environment as POC Issue"
+format: html
+editor: visual
+---
+
+## Extension 2: The Environment as a POC Issue
+
+H2 explores how categorization threat can spillover from MENA identity related issues to POC issues. d'Urso finds weak evidence of this spillover effect, looking specifically at civil rights and environment question items. While she pre-registered environment as a not identity-related issue, d'Urso revised her coding to include environment as a POC issue because of the literature that connects group consciousness to the environment .
+
+This extension asks does the POC effect (the difference between the threat group and the affirmation threat on the POC-related issues) exist regardless of how the environment item is coded or is it driven in part by the re-coding of environment as a POC issue?
+
+## Setting Up
+
+```{r}
+library(tidyverse)
+library(tinytable)
+
+comparison <- "affirmation" # Setting the baseline as the categorization affirmation group
+
+sig <- 0.05                    # Setting the significance level
+```
+
+## Loading the Data
+
+```{r}
+s1_dat <- read_rds("Data/rep_s1_cleaned.rds") # Loading the data; we have 142 control respondents, 120 threat respondents, and 138 affirmation respondents
+
+base_lvl <- switch(comparison,         
+                   affirmation = "with.mena",   
+                   control     = "control",     
+                   stop("comparison must be \"affirmation\" or \"control\"")) 
+
+keep <- as.character(s1_dat$`condition.`) %in% c(base_lvl, "without.mena")   
+threat_all <- as.numeric(as.character(s1_dat$`condition.`) == "without.mena")   
+```
+
+## Listing the Outcome Questions and How Each Coding Groups Them
+
+Pre-registered coding considers environment as not identity-related and the revised conding considers the environment as POC-related.
+
+```{r}
+item_info <- tribble(       
+  ~variable,              ~label,                                      ~preregistered,  ~revised,   
+  "fa_intervenesyria",    "Support intervention in Syria",             "MENA",          "MENA",   
+  "fa_patriot",           "Patriot Act went too far",                  "MENA",          "MENA",    
+  "fa_israelpalestine",   "Support Palestine more than Israel",        "MENA",          "MENA",    
+  "fa_trumpban_courts",   "Courts were right to stop Travel Ban",      "MENA",          "MENA",     
+  "fa_trumpban_musl",     "Travel Ban was to restrict Muslims",        "MENA",          "MENA",    
+  "fa_trumpban_security", "Travel Ban was not for national security",  "MENA",          "MENA",     
+  "polpart9a",            "Join civic org. (ethnic background)",       "MENA",          "MENA",     
+  "polpart9b",            "Join civic org. (religious background)",    "MENA",          "MENA",    
+  "ii_civilrights",       "Civil rights importance",                   "POC",           "POC",      
+  "ii_immigration",       "Immigration importance",                    "POC",           "POC",     
+  "ii_security",          "National security importance",              "POC",           "POC",      
+  "ii_environment",       "Environment importance",                    "Non-identity",  "POC",      
+  "fa_interveneukraine",  "Support intervention in Ukraine",           "Non-identity",  "Non-identity",   
+  "polpart1",             "Contact public official",                   "Non-identity",  "Non-identity",  
+  "polpart2",             "Sign petition",                             "Non-identity",  "Non-identity",  
+  "polpart3",             "Attend protest",                            "Non-identity",  "Non-identity",  
+  "polpart4",             "Participate in boycott",                    "Non-identity",  "Non-identity",  
+  "polpart5",             "Share political post",                      "Non-identity",  "Non-identity",  
+  "polpart6",             "Give money to political cause",             "Non-identity",  "Non-identity",  
+  "polpart7",             "Talk to family/friends about politics",     "Non-identity",  "Non-identity",  
+  "polpart8",             "Work with community to solve problems",     "Non-identity",  "Non-identity",  
+  "ii_socialservices",    "Social security importance",                "Non-identity",  "Non-identity", 
+  "ii_economy",           "Economy importance",                        "Non-identity",  "Non-identity",  
+  "ii_covid",             "COVID-19 importance",                       "Non-identity",  "Non-identity")                         
+```
+
+## Making a Helper Function that Estimates the Threat Effect on Outcomes
+
+```{r}
+fit_effect <- function(y, threat) {    
+  ok <- !is.na(y) & !is.na(threat)     
+  m  <- lm(y[ok] ~ threat[ok])         
+  cf <- summary(m)$coefficients[2, ]   
+  est <- unname(cf[1])                 
+  se  <- unname(cf[2])                
+  p   <- unname(cf[4])                 
+  tcrit <- qt(0.975, m$df.residual)    
+  tibble(n = sum(ok), est = est, se = se, p = p,   
+         ci_low = est - tcrit * se,    
+         ci_high = est + tcrit * se)  
+}                
+```
+
+## Building an Index per Category
+
+```{r}
+make_index <- function(items) {       
+  mat <- sapply(s1_dat[items], as.numeric)    
+  idx <- rowMeans(mat, na.rm = TRUE)   
+  as.numeric(scale(idx))
+}
+```
+
+## Finding Index-Level Results For Both Codings
+
+```{r}
+index_grid <- expand_grid(coding = c("preregistered", "revised"),  
+                          category = c("MENA", "POC", "Non-identity"))
+
+index_results <- pmap_dfr(index_grid, function(coding, category) {   
+  items <- item_info$variable[item_info[[coding]] == category]       
+  idx   <- make_index(items)          
+  fit_effect(idx[keep], threat_all[keep]) %>%    
+    mutate(coding = coding, category = category, n_items = length(items), .before = 1)
+}) 
+```
+
+# Making the Results Table
+
+```{r}
+index_table <- index_results %>%      
+  transmute(Coding = coding, Index = category, `N items` = n_items,  
+            `Effect (SD units)` = round(est, 3), SE = round(se, 3),  
+            `95% CI` = sprintf("[%.3f, %.3f]", ci_low, ci_high),     
+            p = round(p, 3))           
+tab_idx <- tt(index_table,             
+              caption = paste0("Threat vs ", comparison, ": effect on z-scored indices, preregistered vs revised coding"),   
+              notes = "Effects are in standard-deviation units. Green rows are significant at the chosen SIG_LEVEL.")   
+
+idx_sig_rows <- which(index_results$p < sig)   
+if (length(idx_sig_rows) > 0) tab_idx <- style_tt(tab_idx, i = idx_sig_rows, background = "lightgreen")   
+
+print(tab_idx)                         
+
+print(tab_idx, output = "latex")
+```
+
+# Making a Results Plot
+
+I did not end up using this plot and instead used the double-panel figures belows.
+
+```{r}
+plot_dat <- index_results %>%          
+  mutate(category = factor(category, levels = rev(c("MENA", "POC", "Non-identity")))) 
+
+p_idx <- ggplot(plot_dat, aes(x = est, y = category, color = coding)) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_errorbar(
+    aes(xmin = ci_low, xmax = ci_high),
+    height = 0.2,
+    orientation = "y",
+    position = position_dodge(width = 0.5)
+  ) +
+  geom_point(position = position_dodge(width = 0.5), size = 2.5) +
+  labs(
+    x = "Threat effect on index (SD units), 95% CI",
+    y = NULL,
+    color = "Coding",
+    title = "Does the POC effect depend on how the environment is coded?"
+  ) +
+  theme_classic() +
+  theme(legend.position = "bottom")
+
+print(p_idx)
+```
+
+## Making the Double-Panel Figures
+
+To make the double-panel figures with the pre-registered and revised coding, I needed to use the code in the Figures_Replication_POC file. Therefore, the code for these figures can be found in that file.
