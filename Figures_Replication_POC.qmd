@@ -1,0 +1,875 @@
+---
+title: "Study 1 Figure 2,3,4 Replication and Extension 2 Figure"
+author: "Nour Abida"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+output:
+  html_document: default
+---
+
+## Setting Up
+
+```{r setup, include=FALSE}
+# Setting up the format of the knitted file
+
+knitr::opts_chunk$set(echo = FALSE)
+knitr::opts_chunk$set(warning = FALSE)
+knitr::opts_chunk$set(message = FALSE)
+```
+
+```{r}
+# Loading packages to use their functions
+
+library(broom) # For tidy tables
+library(stargazer) # For regression tables
+library(weights) # For weighted statistics
+library(ltm) # For latent variables
+library(estimatr) # For linear regressions
+library(ggsignif) # For significance stars and brackets
+library(gridExtra) # For multiple plots in a figure
+library(tidyverse) # For necessary functions
+```
+
+## Creating a Helper Function for Assembling Double-Panel Figures
+
+```{r}
+# Pulling legend out of a plot to use separately
+
+get_legend<-function(myggplot){
+    tmp <- ggplot_gtable(ggplot_build(myggplot))
+    leg <- which(sapply(tmp$grobs, function(x) x$name) == "guide-box")
+    legend <- tmp$grobs[[leg]]
+    return(legend)} 
+
+# Creating a text object with the legend we want in the figure
+
+d <- ggpubr::text_grob('MENA Respondents \n + p < 0.1, * p < 0.05, ** p < 0.01, *** p < 0.001', just = "right", size = 9)
+
+# Arranging each element in the overarching figure
+
+lay <- rbind(c(1, 2, 3),
+             c(NA, NA, 4))
+```
+
+## Loading Data
+
+```{r}
+s1_dat <- read_rds("Data/rep_s1_cleaned.rds") 
+```
+
+## Making Study 1, Figure 2 (p. 607): Opinions on Foreign Affairs Issues
+
+To make figure 2, which outlines the opinions of MENA respondents on a set of foreign affair issues, the code below does the following steps on the left panel and the right panel.
+
+- Runs seven regressions on 6 `MENA identity-related` policy questions and 1 `not identity-related` question.
+- Stacks the results of every regression's tidy output into one table.
+- Calculates the 95% confidence interval, the upper and lower confidence interval bounds, the outcome's control mean, the treatment-group means, and orders the results into two categories `MENA identity-related` and `not identity-related`.
+- Drops the control-mean rows and keeps the treatment effect
+- Renames the key of the figure from `conditions.with.mena` to `Categorization Affirmation` and everything else to `Categorization Threat`.
+- Creates a treatment effect plot (also referred to as an average treatment effect (ATE) plot) with a 95% confidence interval error bars, a dashed line at 0 showing what no effect relative to control would look like, and statistical significance stars, among other stylistic formatting decisions.
+- The line `c <- get_legend(a)` extracts the legend for later uses.
+
+```{r}
+a <- lm(fa_trumpban_musl ~ condition., data = s1_dat) %>%
+  tidy() %>%
+  mutate(fa = "Travel Ban was to \n Restrict Muslims") %>%
+  bind_rows(
+    lm(fa_intervenesyria ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(fa = "Support Intervention \n in Syria")
+  ) %>% 
+  bind_rows(
+    lm(fa_interveneukraine ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(fa = "Support Intervention \n in Ukraine")
+  ) %>% 
+  bind_rows(
+    lm(fa_israelpalestine ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(fa = "Support Palestine \n more than Israel")
+  ) %>% 
+  bind_rows(
+    lm(fa_patriot ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(fa = "Patriot Act went \n too far")
+  ) %>% 
+  bind_rows(
+    lm(fa_trumpban_courts ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(fa = "Courts were right to \n Stop Travel Ban")
+  ) %>% 
+    bind_rows(
+    lm(fa_trumpban_security ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(fa = "Travel Ban was not for \n National Security")
+  ) %>% 
+  rename(condition. = term) %>% 
+  group_by(fa) %>% 
+  mutate(
+         mi = 1.96 * std.error,
+         plus = estimate + mi,
+         minus = estimate - mi,
+         intercept = estimate[condition. == "(Intercept)"], 
+         estimate2 = ifelse(condition. != "(Intercept)", intercept+estimate, estimate), 
+         fa = as.factor(fa) %>% factor(levels = c(
+           "Support Intervention \n in Ukraine",
+           "\n\n Not Identity-Related",
+           "Support Intervention \n in Syria",
+           "Patriot Act went \n too far",
+           "Support Palestine \n more than Israel",
+           "Travel Ban was to \n Restrict Muslims",
+           "Courts were right to \n Stop Travel Ban",
+           "Travel Ban was not for \n National Security",
+           "\n\nMENA Identity-Related"
+     )
+    )
+) %>%
+  filter(condition. != "(Intercept)") %>% 
+  mutate(condition. = ifelse(condition. == "condition.with.mena", "Categorization \nAffirmation", "Categorization \nThreat")) %>% 
+  ggplot(aes(x = fa, y = estimate, color = condition., shape = condition., linetype = condition.)) +
+  geom_hline(yintercept = 0, linetype = "longdash") + 
+  geom_point(position = position_dodge(0.5)) +
+  geom_errorbar(aes(ymin = minus, ymax = plus), width = 0.2, position = position_dodge(0.5)) + 
+  scale_x_discrete(drop = F) +
+  theme_classic()   +
+    scale_shape_manual(
+    name = "Treatment",
+    values = c(19, 0)
+  ) +  
+  scale_linetype_manual(
+    name = "Treatment", 
+    values = c("longdash", "solid")
+  )+
+  scale_color_manual(
+    name = "Treatment",
+values = c("grey65", "black")
+  ) +
+  geom_signif(y_position = c(0.24,  0.21), xmin = c(7, 8), xmax = c(7.25, 8.25), annotation = c("**",  "*"), tip_length = 0.01, color = "black", linetype = "solid") +
+  ylim(-0.25, 0.25) +
+  coord_flip() +
+  xlab("") +
+  ylab("ATE Relative to \nControl (x=0)") +
+  theme(
+    legend.key.spacing.y = unit(0.25, 'cm'),
+    axis.text.y = element_text(
+      size = c(11, 13, 11, 11, 11, 11, 11, 11, 13),
+      face = c(
+        "plain",
+        "bold",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "bold"
+        )
+    ), 
+    axis.title.x = element_text(
+      size = 13
+    ), 
+    axis.ticks.x = element_line(
+      size = c(0.5,  0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0)
+    )
+    ) +
+   guides(color = guide_legend(byrow = TRUE))
+
+c <- get_legend(a)
+```
+
+The dot-and-whiskers plot on the right panel follows the same aforementioned steps:
+
+```{r}
+b <- lm(fa_trumpban_musl ~ categorization_threat, data = s1_dat) %>%
+  tidy() %>%
+  mutate(fa = "Travel Ban was to \n Restrict Muslims") %>%
+  bind_rows(
+    lm(fa_intervenesyria ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(fa = "Support Intervention \n in Syria")
+  ) %>% 
+  bind_rows(
+    lm(fa_interveneukraine ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(fa = "Support Intervention \n in Ukraine")
+  ) %>% 
+  bind_rows(
+    lm(fa_israelpalestine ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(fa = "Support Palestine \n more than Israel")
+  ) %>% 
+  bind_rows(
+    lm(fa_patriot ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(fa = "Patriot Act went \n too far")
+  ) %>% 
+  bind_rows(
+    lm(fa_trumpban_courts ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(fa = "Courts were right to \n Stop Travel Ban")
+  ) %>% 
+    bind_rows(
+    lm(fa_trumpban_security ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(fa = "Travel Ban was not for \n National Security")
+  ) %>% 
+  rename(categorization_threat = term) %>% 
+  mutate(
+         mi = 1.96 * std.error,
+         plus = estimate + mi,
+         minus = estimate - mi, 
+         fa = as.factor(fa) %>% factor(levels = c(
+           "Support Intervention \n in Ukraine",
+           "\n\n Not Identity-Related",
+           "Support Intervention \n in Syria",
+           "Patriot Act went \n too far",
+           "Support Palestine \n more than Israel",
+           "Travel Ban was to \n Restrict Muslims",
+           "Courts were right to \n Stop Travel Ban",
+           "Travel Ban was not for \n National Security",
+           "\n\nMENA Identity-Related"
+         ))) %>%
+  filter(categorization_threat != "(Intercept)") %>% 
+  ggplot(aes(x = fa, y = estimate)) +
+  geom_hline(yintercept = 0, linetype = "longdash", color = "grey65") + 
+  geom_point(position = position_dodge(0.5), shape = 0) +
+  geom_errorbar(aes(ymin = minus, ymax = plus), width = 0.1, position = position_dodge(0.5)) + 
+  scale_x_discrete(drop = F) +
+  theme_classic()   +
+  ylim(-0.26,0.26) +
+  geom_signif(y_position = c(0.186, 0.187, 0.2), xmin = c(6.88, 4.88, 7.88), xmax = c(7.12, 5.12, 8.12), annotation = c("*","*", "*"), tip_length = 0.01, color = "black") +
+  coord_flip() + 
+  xlab("") +
+  ylab("ATE Relative to \nCategorization Affirmation (x=0)") +
+  theme(
+    axis.text.y = element_text(
+      size = c(11, 13, 11, 11, 11, 11, 11, 11, 13),
+      face = c(
+        "plain",
+        "bold",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "bold"
+        )
+    ), 
+    axis.title.x = element_text(
+      size = 13
+    ), 
+    axis.ticks.x = element_line(
+      size = c(0.5,  0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0)
+    )
+    )
+```
+
+This code chunk arranges the two plots using the helper function:
+
+- Places the first plot in panel 1 with a removed legend.
+- Places the second plot in panel 2 with the outcome labels.
+- Places the overarching legend in panel 3.
+- Places the caption in panel 4.
+
+```{r}
+e <- grid.arrange(a + theme(legend.position = "none"), b + theme(axis.text.y = element_blank()),c, d, ncol = 3, layout_matrix = lay, widths = c(8.3/15, 4.2/15, 2.25/15), heights= c(9/10, 1/10))
+
+a_lab <- a + geom_text(aes(label = round(estimate, 3)),   
+                       position = position_dodge(0.5),   
+                       vjust = -1, size = 3)            
+
+
+b_lab <- b + geom_text(aes(label = round(estimate, 3)),   
+                       vjust = -1, size = 3)              
+
+
+e_lab <- grid.arrange(a_lab + theme(legend.position = "none"),        
+                      b_lab + theme(axis.text.y = element_blank()),   
+                      c, d,                                          
+                      ncol = 3, layout_matrix = lay,                  
+                      widths = c(8.3/15, 4.2/15, 2.25/15),            
+                      heights = c(9/10, 1/10))                        
+
+ggsave("figure2.png", plot = e, width = 12, height = 6, dpi = 300)
+```
+
+## Making Study 1, Figure 3 (p. 608): Intention to Participate in Politics
+
+It follows the same steps as Figure 2.
+
+```{r}
+i <- lm(polpart1 ~ condition., data = s1_dat) %>%
+  tidy() %>%
+  mutate(pp = "Contact public official") %>%
+  bind_rows(
+    lm(polpart2 ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Sign petition")
+  ) %>% 
+  bind_rows(
+    lm(polpart3 ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Attend protest")
+  ) %>% 
+  bind_rows(
+    lm(polpart4 ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Participate in boycott")
+  ) %>% 
+  bind_rows(
+    lm(polpart5 ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Share political post")
+  ) %>% 
+    bind_rows(
+    lm(polpart6 ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Give money to \npolitical cause")
+  ) %>% 
+      bind_rows(
+    lm(polpart7 ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Talk to family\\friends \n about politics\n")
+  ) %>% 
+      bind_rows(
+    lm(polpart8 ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Work with people in \n community to solve \n political problems")
+  ) %>% 
+      bind_rows(
+    lm(polpart9a ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Join civic org. with others \n from ethnic background")
+  ) %>% 
+      bind_rows(
+    lm(polpart9b ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Join civic org. with others \n from religious background")
+  ) %>% 
+  rename(condition. = term) %>% 
+  mutate(
+         mi = 1.96 * std.error,
+         plus = estimate + mi,
+         minus = estimate - mi) %>%
+  filter(condition. != "(Intercept)") %>% 
+  mutate(condition. = ifelse(condition. == "condition.with.mena", "Categorization \nAffirmation", "Categorization \nThreat"),
+         pp = as.factor(pp) %>% factor(
+           levels = c(
+             "Work with people in \n community to solve \n political problems",
+             "Talk to family\\friends \n about politics\n",
+             "Sign petition",
+             "Share political post",
+             "Participate in boycott",
+             "Give money to \npolitical cause",
+             "Contact public official",
+             "Attend protest",
+             "\nNot Identity-Related",
+             "Join civic org. with others \n from religious background",
+             "Join civic org. with others \n from ethnic background",
+             "MENA Identity-Related"
+           )
+         )
+         ) %>%
+  ggplot(aes(x = pp, y = estimate, color = condition., shape = condition., linetype = condition.)) +
+  geom_hline(yintercept = 0, linetype = "dashed") + 
+  geom_point(position = position_dodge(0.5)) +
+  geom_errorbar(aes(ymin = minus, ymax = plus), width = 0.2, position = position_dodge(0.5)) + 
+  scale_x_discrete(drop = F) +
+  theme_classic()   +
+    scale_shape_manual(
+    name = "Treatment",
+    values = c(19, 0),
+  ) +  
+     scale_linetype_manual(
+    name = "Treatment", 
+    values = c("longdash", "solid")
+  )+
+  scale_color_manual(
+    name = "Treatment",
+values = c("grey65", "black"),
+  ) +
+  ylim(-0.25, 0.25) +
+  geom_signif(y_position = c(0.133), xmin = c(1.95), xmax = c(2.3), annotation = c("*"), tip_length = c(0.01), color = "black", linetype = "solid") +
+  coord_flip() +
+  xlab("") +
+  ylab("ATE Relative to \nControl (x = 0)") +
+    theme(
+    legend.key.spacing.y = unit(0.25, 'cm'),
+    axis.text.y = element_text(
+      size = c(11, 11, 11, 11, 11, 11, 11, 11, 13, 11, 11, 13),
+      face = c(
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "bold",
+        "plain",
+        "plain",
+        "bold"
+        )
+    ), 
+    axis.title.x = element_text(
+      size = 13
+    ), 
+    axis.ticks.y = element_line(
+      size = c(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0)
+    )
+    ) +
+   guides(color = guide_legend(byrow = TRUE))
+```
+
+```{r}
+j <- lm(polpart1 ~ categorization_threat, data = s1_dat) %>%
+  tidy() %>%
+  mutate(pp = "Contact public official") %>%
+  bind_rows(
+    lm(polpart2 ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Sign petition")
+  ) %>% 
+  bind_rows(
+    lm(polpart3 ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Attend protest")
+  ) %>% 
+  bind_rows(
+    lm(polpart4 ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Participate in boycott")
+  ) %>% 
+  bind_rows(
+    lm(polpart5 ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Share political post")
+  ) %>% 
+    bind_rows(
+    lm(polpart6 ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Give money to \npolitical cause")
+  ) %>% 
+      bind_rows(
+    lm(polpart7 ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Talk to family\\friends \n about politics\n")
+  ) %>% 
+      bind_rows(
+    lm(polpart8 ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Work with people in \n community to solve \n political problems")
+  ) %>% 
+      bind_rows(
+    lm(polpart9a ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Join civic org. with others \n from ethnic background")
+  ) %>% 
+      bind_rows(
+    lm(polpart9b ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(pp = "Join civic org. with others \n from religious background")
+  ) %>% 
+  rename(categorization_threat = term) %>% 
+  mutate(
+         mi = 1.96 * std.error,
+         plus = estimate + mi,
+         minus = estimate - mi,
+                  pp = as.factor(pp) %>% factor(
+           levels = c(
+             "Work with people in \n community to solve \n political problems",
+             "Talk to family\\friends \n about politics\n",
+             "Sign petition",
+             "Share political post",
+             "Participate in boycott",
+             "Give money to \npolitical cause",
+             "Contact public official",
+             "Attend protest",
+             "\n\nNot Identity-Related",
+             "Join civic org. with others \n from religious background",
+             "Join civic org. with others \n from ethnic background",
+             "\n\nMENA Identity-Related"
+           )
+         )
+         ) %>%
+  filter(categorization_threat != "(Intercept)") %>% 
+  ggplot(aes(x = pp, y = estimate)) +
+  geom_point(position = position_dodge(0.5), shape = 0) +
+  geom_errorbar(aes(ymin = minus, ymax = plus), width = 0.1, position = position_dodge(0.5)) + 
+  scale_x_discrete(drop = F) +
+  theme_classic()   +
+  ylim(-0.25, 0.25) +
+  geom_signif(y_position = c(0.155), xmin = c(10.85), xmax = c(11.15), annotation = c("+"), tip_length = 0.01, vjust = 0) +
+  coord_flip() +
+  geom_hline(yintercept = 0, linetype = "longdash", color = "grey65") + 
+    theme(
+    axis.text.y = element_text(
+      size = c(11, 11, 11, 11, 11, 11, 11, 11, 13, 11, 11, 13),
+      face = c(
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "bold",
+        "plain",
+        "plain",
+        "bold"
+        )
+    ), 
+    axis.title.x = element_text(
+      size = 13
+    ), 
+    axis.ticks.y = element_line(
+      size = c(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0)
+    )
+    ) +
+  xlab("") +
+  ylab("ATE Relative to \nCategorization Affirmation (x = 0)") 
+
+k <- grid.arrange(i + theme(legend.position = "none"), j + theme(axis.text.y = element_blank()),c, d, ncol = 3, layout_matrix = lay, widths = c(8.3/15, 4.2/15, 2.25/15), heights= c(9/10, 1/10))
+
+ggsave("figure3.png", plot = k, width = 12, height = 6, dpi = 300)
+```
+
+## Making Study 1, Figure 4 (p. 609): Issue Importance
+
+It follows the same steps as Figure 2.
+
+```{r}
+f <- lm(ii_civilrights ~ condition., data = s1_dat) %>%
+  tidy() %>%
+  mutate(ii = "Civil rights") %>%
+  bind_rows(
+    lm(ii_covid ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(ii = "COVID-19")
+  ) %>% 
+  bind_rows(
+    lm(ii_economy ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(ii = "Economy")
+  ) %>% 
+  bind_rows(
+    lm(ii_environment ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(ii = "Environment")
+  ) %>% 
+  bind_rows(
+    lm(ii_immigration ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(ii = "Immigration")
+  ) %>% 
+    bind_rows(
+    lm(ii_security ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(ii = "National security")
+  ) %>% 
+      bind_rows(
+    lm(ii_socialservices ~ condition., data = s1_dat) %>%
+      tidy() %>%
+      mutate(ii = "Social security")
+  ) %>% 
+  rename(condition. = term) %>% 
+  mutate(condition. = ifelse(condition. == "condition.with.mena", "Categorization \nAffirmation", "Categorization \nThreat"),
+         mi = 1.96 * std.error,
+         plus = estimate + mi,
+         minus = estimate - mi, 
+         ii = as.factor(ii) %>% factor(
+           levels = c(
+             "Social security",
+             "Environment",
+             "Economy",
+             "COVID-19",
+             "\n\nNot Identity-Related",
+             "National security",
+             "Immigration",
+             "Civil rights",
+             "\n\n POC Identity-Related"
+           )
+         )) %>%
+  filter(condition. != "(Intercept)") %>% 
+  ggplot(aes(x = ii, y = estimate, color = condition., shape = condition., linetype = condition.)) +
+  geom_hline(yintercept = 0, linetype = "dashed") + 
+  geom_point(position = position_dodge(0.5)) +
+  scale_x_discrete(drop = F) +
+  geom_errorbar(aes(ymin = minus, ymax = plus), width = 0.2, position = position_dodge(0.5)) + 
+  theme_classic()   +
+    scale_shape_manual(
+    name = "Treatment",
+    values = c(19, 0),
+  ) + 
+   scale_linetype_manual(
+    name = "Treatment", 
+    values = c("longdash", "solid")
+  )+
+  scale_color_manual(
+    name = "Treatment",
+values = c("grey65", "black"),
+  ) +
+  geom_signif(y_position = c(0.16, 0.169), xmin = c(7.95, 1.95), xmax = c(8.27, 2.27), annotation = c("*", "*"), tip_length = 0.01, color = "black", linetype = "solid") +
+    coord_flip() +
+  ylim(-0.25, 0.25) +
+  xlab("") +
+  ylab("ATE Relative to \nControl (x=0)") +
+    theme(
+      axis.text.y = element_text(
+      size = c(11, 11, 11, 11, 13, 11, 11, 11, 13),
+      face = c(
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "bold",
+        "plain",
+        "plain",
+        "plain",
+        "bold"
+        )
+    ), 
+    axis.title.x = element_text(
+      size = 13
+    ), 
+    axis.ticks.y = element_line(
+      size = c(0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5, 0)
+    ),
+    legend.key.spacing.y = unit(0.25, 'cm')
+    ) +
+   guides(color = guide_legend(byrow = TRUE))
+```
+
+```{r}
+g <- lm(ii_civilrights ~ categorization_threat, data = s1_dat) %>%
+  tidy() %>%
+  mutate(ii = "Civil rights") %>%
+  bind_rows(
+    lm(ii_covid ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(ii = "COVID-19")
+  ) %>% 
+  bind_rows(
+    lm(ii_economy ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(ii = "Economy")
+  ) %>% 
+  bind_rows(
+    lm(ii_environment ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(ii = "Environment")
+  ) %>% 
+  bind_rows(
+    lm(ii_immigration ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(ii = "Immigration")
+  ) %>% 
+    bind_rows(
+    lm(ii_security ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(ii = "National security")
+  ) %>% 
+      bind_rows(
+    lm(ii_socialservices ~ categorization_threat, data = s1_dat) %>%
+      tidy() %>%
+      mutate(ii = "Social security")
+  ) %>% 
+  rename(categorization_threat = term) %>% 
+  mutate(
+         mi = 1.96 * std.error,
+         plus = estimate + mi,
+         minus = estimate - mi, 
+         ii = as.factor(ii) %>% factor(
+           levels = c(
+             "Social security",
+             "Environment",
+             "Economy",
+             "COVID-19",
+             "\n\nNot Identity-Related",
+             "National security",
+             "Immigration",
+             "Civil rights",
+             "\n\n POC Identity-Related"
+           )
+         )
+) %>%
+  filter(categorization_threat != "(Intercept)") %>% 
+  ggplot(aes(x = ii, y = estimate)) +
+  geom_point(position = position_dodge(0.5), shape = 0) +
+  geom_errorbar(aes(ymin = minus, ymax = plus), width = 0.1, position = position_dodge(0.5)) + 
+  scale_x_discrete(drop = F) +
+  theme_classic()   +
+  coord_flip() +
+  geom_hline(yintercept = 0, linetype = "longdash", color = "grey65") + 
+  ylim(-0.25, 0.25) +
+  geom_signif(y_position = c(0.17, 0.2), xmin = c(1.85, 7.85), xmax = c(2.15, 8.15), annotation = c("*", "**"), tip_length = 0.01) +
+    theme(
+      legend.position = "none",
+      axis.text.y = element_text(
+      size = c(11, 11, 11, 11, 13, 11, 11, 11, 13),
+      face = c(
+        "plain",
+        "plain",
+        "plain",
+        "plain",
+        "bold",
+        "plain",
+        "plain",
+        "plain",
+        "bold"
+        )
+    ), 
+    axis.title.x = element_text(
+      size = 13
+    ), 
+    axis.ticks.y = element_line(
+      size = c(0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5, 0)
+    )
+    ) +
+  xlab("") +
+  ylab("ATE Relative to \nCategorization Affirmation (x=0)") 
+
+h <- grid.arrange(f + theme(legend.position = "none"), g + theme(axis.text.y = element_blank()) ,c, d, ncol = 3, layout_matrix = lay, widths = c(8.3/15, 4.2/15, 2.25/15), heights= c(9/10, 1/10))
+
+ggsave("figure4.png", plot = h, width = 12, height = 6, dpi = 300)
+```
+
+## Making Double-Panel Figure for Extension 2
+
+These figures are meant for the extension 2 on the recoding of the environment question and its impact on POC spillover effect. I include it in file and not the extension file because it reuses `s1_dat`, `get_legend()`, and `lay` from the earlier code chunks. The code below does the following:
+
+- Groups question items into three categories of MENA identity-related, POC identity-related, and not identity-related questions
+- Gives z-scores for each item
+- Averages the items within a category
+- Re-standardizes the averages so that they are in standard deviation units
+- Runs one regression per category index, using the control group and the affirmation group as baseline on the left and right panels, respectively
+
+```{r}
+env_as_poc <- TRUE
+
+items <- list(
+  idx_mena = c("fa_trumpban_musl", "fa_trumpban_courts", "fa_trumpban_security",
+               "fa_israelpalestine", "fa_patriot", "fa_intervenesyria",
+               "polpart9a", "polpart9b"),
+  idx_poc  = c("ii_civilrights", "ii_immigration", "ii_security",
+               if (env_as_poc) "ii_environment"),
+  idx_non  = c("fa_interveneukraine", "ii_covid", "ii_economy", "ii_socialservices",
+               paste0("polpart", 1:8),
+               if (!env_as_poc) "ii_environment")
+)
+
+cat_labels <- c(
+  idx_non  = "Not Identity-Related",
+  idx_poc  = "POC Identity-Related",
+  idx_mena = "MENA Identity-Related"
+)
+
+z <- function(x) as.numeric(scale(x))
+
+idx_dat <- s1_dat
+for (nm in names(items)) {
+  idx_dat[[nm]] <- idx_dat %>%
+    select(all_of(items[[nm]])) %>%
+    mutate(across(everything(), z)) %>%   
+    rowMeans(na.rm = TRUE) %>%            
+    z()                                   
+}
+
+row_labels <- setNames(
+  paste0(cat_labels[names(items)], "\n(", lengths(items), " items)"),
+  names(items)
+)
+
+stars <- function(p) case_when(p < 0.001 ~ "***", p < 0.01 ~ "**",
+                               p < 0.05 ~ "*", p < 0.1 ~ "+", TRUE ~ "")
+
+fit_idx <- function(var, rhs) {
+  lm(reformulate(rhs, response = var), data = idx_dat) %>%
+    tidy() %>%
+    filter(term != "(Intercept)") %>%
+    mutate(index = var,
+           plus  = estimate + 1.96 * std.error,
+           minus = estimate - 1.96 * std.error,
+           star  = stars(p.value))
+}
+
+# Making the left panel
+
+left_df <- map_dfr(names(items), fit_idx, rhs = "condition.") %>%
+  mutate(condition. = ifelse(term == "condition.with.mena",
+                             "Categorization \nAffirmation",
+                             "Categorization \nThreat"))
+
+# Making the right panel
+
+right_df <- map_dfr(names(items), fit_idx, rhs = "categorization_threat")
+
+# Lining up the panels
+
+lvls <- row_labels[names(cat_labels)]
+left_df  <- left_df  %>% mutate(row = factor(row_labels[index], levels = lvls))
+right_df <- right_df %>% mutate(row = factor(row_labels[index], levels = lvls))
+```
+
+# Making a Results Table
+
+```{r}
+bind_rows(
+  left_df  %>% mutate(comparison = ifelse(grepl("Affirmation", condition.),
+                                          "Affirmation vs. Control", "Threat vs. Control")),
+  right_df %>% mutate(comparison = "Threat vs. Affirmation")
+) %>%
+  select(comparison, index, estimate, std.error, p.value, minus, plus, star) %>%
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+```
+
+# Making the Figure
+
+```{r}
+lim <- ceiling(max(abs(c(left_df$minus, left_df$plus, right_df$minus, right_df$plus))) * 10) / 10 + 0.1
+
+axis_theme <- theme(
+  axis.text.y  = element_text(size = 11),
+  axis.title.x = element_text(size = 13)
+)
+
+p_left <- ggplot(left_df, aes(x = row, y = estimate, color = condition.,
+                              shape = condition., linetype = condition.)) +
+  geom_hline(yintercept = 0, linetype = "longdash") +
+  geom_point(position = position_dodge(0.5)) +
+  geom_errorbar(aes(ymin = minus, ymax = plus), width = 0.2, position = position_dodge(0.5)) +
+  geom_text(aes(y = plus + 0.03, label = star), color = "black",
+            position = position_dodge(0.5), size = 5, show.legend = FALSE) +
+  scale_shape_manual(name = "Treatment", values = c(19, 0)) +
+  scale_linetype_manual(name = "Treatment", values = c("longdash", "solid")) +
+  scale_color_manual(name = "Treatment", values = c("grey65", "black")) +
+  scale_y_continuous(limits = c(-lim, lim)) +
+  coord_flip() +
+  xlab("") + ylab("Effect (SD units) Relative to \nControl (x=0)") +
+  theme_classic() + axis_theme +
+  theme(legend.key.spacing.y = unit(0.25, "cm")) +
+  guides(color = guide_legend(byrow = TRUE))
+
+p_right <- ggplot(right_df, aes(x = row, y = estimate)) +
+  geom_hline(yintercept = 0, linetype = "longdash", color = "grey65") +
+  geom_point(shape = 0) +
+  geom_errorbar(aes(ymin = minus, ymax = plus), width = 0.1) +
+  geom_text(aes(y = plus + 0.03, label = star), size = 5) +
+  scale_y_continuous(limits = c(-lim, lim)) +
+  coord_flip() +
+  xlab("") + ylab("Effect (SD units) Relative to \nCategorization Affirmation (x=0)") +
+  theme_classic() + axis_theme + theme(axis.text.y = element_blank())
+
+leg_idx <- get_legend(p_left)
+cap_idx <- ggpubr::text_grob("MENA Respondents, Study 1 \n + p < 0.1, * p < 0.05, ** p < 0.01, *** p < 0.001",
+                             just = "right", size = 9)
+
+fig_idx <- grid.arrange(p_left + theme(legend.position = "none"), p_right,
+                        leg_idx, cap_idx,
+                        ncol = 3, layout_matrix = lay,
+                        widths = c(8.3/15, 4.2/15, 2.25/15), heights = c(9/10, 1/10))
+
+ggsave("figure_aggregate.png", plot = fig_idx, width = 12, height = 4.5, dpi = 300)
+```
