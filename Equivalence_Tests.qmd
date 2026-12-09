@@ -1,0 +1,225 @@
+---
+title: "TOST Equivalence Tests"
+format: html
+editor: visual
+---
+
+## Extension 1: TOST Equivalence Test for Categorization Affirmation Null
+
+For the first extension, I run a TOST equivalence test to evaluate if d'Urso's claim that the categorization affirmation and control groups are statistically equivalent. I use Welch's two-sample t-test for the TOST equivalence testing. To do so, I do the following steps:
+
+- Identify the equivalence bound of + or - 0.10) 
+- Run two one-sided tests for every outcome question: the first test is evaluates if the difference between categorization affirmation and control is above -0.10 and test 2 evaluates if the difference is above 0.10
+- Define the TOST p-value as the larger of the two tests' p-value
+- Evaluate if the TOST p-value is below 0.05
+- Evaluate if the difference sits within the equivalence bounds
+- Determine accordingly if the groups are equivalent
+
+## Setting Up
+
+```{r}
+library(tidyverse) 
+library(tinytable)
+library(ggplot2)
+
+equivalence_bound <- 0.10 # Setting the equivalence bound on a 0-1 scale
+
+sensitivity_bounds <- c(0.05, 0.10, 0.15) # Setting the bounds for the robustness table
+
+alpha <- 0.05 # Error rate for TOST alpha using a 90% confidence interval
+
+include_efficacy <- FALSE # Do not include efficacy items since the figures in the paper do not
+```
+
+## Loading the Data
+
+```{r}
+s1_dat <- read_rds("Data/rep_s1_cleaned.rds") # Loading the data; we have 142 control respondents, 120 threat respondents, and 138 affirmation respondents
+
+control_grp <- "control"
+affirm_grp <- "with.mena"
+
+data <- s1_dat %>%
+  filter(as.character(`condition.`) %in% c(control_grp, affirm_grp)) %>%
+  mutate(affirm = as.numeric(as.character(`condition.`) == affirm_grp))
+```
+
+## Making Labels Clear
+
+```{r}
+# Renaming outcome variables to make them clearer
+
+labels <- c(
+  fa_interveneukraine = "Support intervention in Ukraine",
+  fa_intervenesyria = "Support intervention in Syria",
+  fa_israelpalestine = "Support Palestine more than Israel",
+  fa_patriot = "Patriot Act went too far",                  
+  fa_trumpban_courts = "Courts were right to stop Travel Ban",      
+  fa_trumpban_musl = "Travel Ban was to restrict Muslims",        
+  fa_trumpban_security = "Travel Ban was not for national security",   
+  polpart1 = "Contact public official",                              
+  polpart2 = "Sign petition",                                        
+  polpart3 = "Attend protest",                                        
+  polpart4 = "Participate in boycott",                               
+  polpart5 = "Share political post",                                  
+  polpart6 = "Give money to political cause",                         
+  polpart7 = "Talk to family/friends about politics",                 
+  polpart8 = "Work with community to solve problems",                 
+  polpart9a = "Join civic org. (ethnic background)",                   
+  polpart9b = "Join civic org. (religious background)",                 
+  ii_socialservices = "Social security",                                
+  ii_environment = "Environment",                                    
+  ii_economy = "Economy",                                       
+  ii_covid = "COVID-19",                                      
+  ii_security = "National security",                              
+  ii_immigration = "Immigration",                                    
+  ii_civilrights = "Civil rights"                                  
+)
+
+# Categorizing outcome variables in thematic groups based on the first syllables of the coded variable: foreign affairs, political participation, issue importance, and efficacy
+
+group_of <- function(v) case_when(
+  str_starts(v, "fa_")      ~ "Foreign affairs",          
+  str_starts(v, "polpart")  ~ "Political participation", 
+  str_starts(v, "ii_")      ~ "Issue importance",        
+  TRUE                      ~ "Efficacy"                
+)
+
+missing <- setdiff(names(labels), names(data)) # Checking for any missing variable
+```
+
+## Making the TOST Function using the Welch Two-Sample Test
+
+```{r}
+# Making a function that drops NA values in the affirmation and control group, runs an ordinary Welch t-test, and calculates a number of relevant values
+
+tost_welch <- function(y_affirm, y_control, bound, alpha = 0.05) {
+  y_affirm <- y_affirm[!is.na(y_affirm)]
+  y_control <- y_control[!is.na(y_control)]
+  tt <- t.test(y_affirm, y_control)
+  difference <- unname(tt$estimate[1] - tt$estimate[2])
+  std.error <- unname(tt$stderr)
+  df <- unname(tt$parameter)
+  p_lower <- pt((difference + bound) / std.error, df, lower.tail = FALSE)
+  p_upper <- pt((difference - bound) / std.error, df, lower.tail = TRUE)
+  p_tost <- max(p_lower, p_upper)
+  t_critical <- qt(1 - alpha, df)
+  tibble(
+    n_affirm = length(y_affirm), n_control = length(y_control),
+    difference = difference, std.error = std.error,
+    ci_90_low = difference - t_critical * std.error, ci_90_high = difference + t_critical * std.error,
+    ci_95_low = difference - qt(0.975, df) *std.error, ci_95_high = difference + qt(0.975, df) *std.error,
+    p_diff = tt$p.value,
+    p_tost = p_tost
+  )
+}
+```
+
+# Running TOST for every outcome variable
+
+```{r}
+run_everything <- function(bound) {
+
+  imap_dfr(labels, function(lab, v) {
+
+    tost_welch(
+      data[[v]][data$affirm == 1],
+      data[[v]][data$affirm == 0],
+      bound = bound,
+      alpha = alpha
+    ) %>%
+      mutate(
+        variable = v,
+        outcome = lab,
+        group = group_of(v),
+        bound = bound,
+        .before = 1
+      )
+  }) %>%
+    mutate(
+      verdict = case_when(
+        p_tost < alpha ~ "TOST Passed: Equivalent",
+        p_diff < alpha ~ "TOST Failed = Different from Control",
+        TRUE ~ "Inconclusive"))
+}
+
+results <- run_everything(equivalence_bound)
+
+results # To see the results
+```
+
+## Making a Results Table
+
+```{r}
+results_table <- results %>%
+  transmute(Group = group, Outcome = outcome,
+    `N affirm` = n_affirm, `N control` = n_control,    
+    `Difference (affirm - control)` = round(difference, 3), 
+    `90% CI` = sprintf("[%.3f, %.3f]", ci_90_low, ci_90_high),
+    `p (difference = 0)` = round(p_diff, 3),            
+    `p (TOST)` = round(p_tost, 3),                           
+    Verdict = verdict)
+
+fancy_table <- tt(results_table,
+                  caption = paste0("Equivalence tests (TOST), affirmation vs. control, bound = +/-", equivalence_bound),
+                  notes = "Difference = Affirmation minus control on a 0-1 scale. 90% CI is the TOST interval. Equivalent = TOST p < .05.")
+
+verdict_col <- which(names(results_table) == "Verdict") 
+equiv_rows  <- which(results_table$Verdict == "Equivalent") 
+incon_rows  <- which(results_table$Verdict == "Inconclusive") 
+diff_rows   <- which(results_table$Verdict == "Different from control") 
+
+if (length(equiv_rows) > 0) fancy_table <- style_tt(fancy_table, i = equiv_rows, j = verdict_col)
+
+if (length(incon_rows) > 0) fancy_table <- style_tt(fancy_table, i = incon_rows, j = verdict_col, italic = TRUE)
+
+if (length(diff_rows) > 0) fancy_table <- style_tt(fancy_table, i = diff_rows, j = verdict_col, background = "red")
+
+print(fancy_table, output = "latex")
+```
+
+## Making a Coefficient Plot
+
+I did not end up using this plot since the tables were already very thorough.
+
+```{r}
+coeff_plot <- results %>%
+  mutate(
+    outcome = factor(
+      outcome,
+      levels = rev(unique(outcome))
+    ),
+    group = factor(
+      group,
+      levels = c(
+        "Foreign affairs",
+        "Political participation",
+        "Issue importance",
+        "Efficacy"
+      )
+    )
+  )
+
+plot <- ggplot(coeff_plot, aes(x = difference, y = outcome, color = verdict)) + 
+  annotate("rect", xmin = -equivalence_bound, xmax = equivalence_bound,           
+           ymin = -Inf, ymax = Inf, fill = "grey85", alpha = 0.6) +
+  geom_vline(xintercept = 0, linetype = "dashed") +                 
+  geom_errorbar(aes(xmin = ci_90_low, xmax = ci_90_high), height = 0.25, orientation = "y") + 
+  geom_point(size = 2) +                                               
+  facet_grid(group ~ ., scales = "free_y", space = "free_y") +        
+  scale_color_manual(values = c("Equivalent" = "black",               
+                                "Inconclusive" = "grey45",            
+                                "Different from control" = "firebrick")) +  
+  coord_cartesian(xlim = c(-0.25, 0.25)) +                             #
+  labs(x = "Affirmation minus control (0-1 scale), 90% CI",            
+       y = NULL, color = NULL,                                         
+       title = "Is affirmation equivalent to control?",               
+       subtitle = paste0("Grey band = equivalence region (+/-", equivalence_bound, ")")) +   
+  theme_classic() +                                                   
+  theme(legend.position = "bottom",                                    
+        strip.text.y = element_text(angle = 0))                        
+
+print(plot)
+
+ggsave("tost_plot.png", plot = plot, width = 8, height = 6, dpi = 300)
+```
