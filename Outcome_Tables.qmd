@@ -1,0 +1,136 @@
+---
+title: "Outcome Questions Tables"
+format: html
+editor: visual
+---
+
+## Setting Up
+
+```{r}
+library(dplyr)
+library(tinytable)
+```
+
+## Making the Outcome Question per Category and Topic Table
+
+```{r}
+# Transcribing the outcome questions
+
+tbl <- tribble(
+  ~Category,       ~`Outcome Question`,                                           ~Topic,
+  "MENA",          "Travel Ban was not for National Security",                    "Foreign policy",
+  "MENA",          "Courts Were Right to Stop Travel Ban",                        "Foreign policy",
+  "MENA",          "Travel Ban was to Restrict Muslims",                          "Foreign policy",
+  "MENA",          "Support Palestine more than Israel",                          "Foreign policy",
+  "MENA",          "Patriot Act went too far",                                    "Foreign policy",
+  "MENA",          "Support Intervention in Syria",                               "Foreign policy",
+  "MENA",          "Join civic org. with others from ethnic background",          "Political participation",
+  "MENA",          "Join civic org. with others from religious background",       "Political participation",
+  "POC",           "Civil Rights",                                                "Issue importance",
+  "POC",           "Immigration",                                                 "Issue importance",
+  "POC",           "National Security",                                           "Issue importance",
+  "Not-Identity",  "Support Intervention in Ukraine",                             "Foreign policy",
+  "Not-Identity",  "Attend protest",                                              "Political participation",
+  "Not-Identity",  "Contact public official",                                     "Political participation",
+  "Not-Identity",  "Give money to political cause",                               "Political participation",
+  "Not-Identity",  "Participate in boycott",                                      "Political participation",
+  "Not-Identity",  "Share political post",                                        "Political participation",
+  "Not-Identity",  "Sign petition",                                               "Political participation",
+  "Not-Identity",  "Talk to family/friends about politics",                       "Political participation",
+  "Not-Identity",  "Work with people in community to solve political problems",   "Political participation",
+  "Not-Identity",  "COVID-19",                                                    "Issue importance",
+  "Not-Identity",  "Economy",                                                     "Issue importance",
+  "Not-Identity",  "Environment",                                                 "Issue importance",
+  "Not-Identity",  "Social security",                                             "Issue importance"
+)
+
+# Put labels together
+
+tbl <- tbl %>%
+  mutate(Category = factor(Category, levels = c("MENA", "POC", "Not-Identity")),
+         Topic    = factor(Topic, levels = c("Foreign policy",
+                                             "Political participation",
+                                             "Issue importance"))) %>%
+  arrange(Category, Topic) %>%
+  mutate(across(c(Category, Topic), as.character)) %>%
+  as.data.frame()
+
+# Identify the label blocks
+
+block_info <- function(keys) {
+  r <- rle(keys)
+  data.frame(start = cumsum(c(1, head(r$lengths, -1))), len = r$lengths)
+}
+cat_blocks   <- block_info(tbl$Category)
+topic_blocks <- block_info(paste(tbl$Category, tbl$Topic))
+
+topic_names <- tbl$Topic[topic_blocks$start]
+
+# Blanking repeated cells to have one overarching label
+
+tbl$Category[-cat_blocks$start] <- ""
+tbl$Topic[-topic_blocks$start]  <- ""
+
+# Split topic name to fit the table
+splits <- list(
+  "Political participation" = c("Political", "participation"),
+  "Issue importance"        = c("Issue", "importance")
+)
+
+for (k in seq_len(nrow(topic_blocks))) {
+  nm <- topic_names[k]
+  if (nm %in% names(splits) && topic_blocks$len[k] >= 2) {
+    tbl$Topic[topic_blocks$start[k]]     <- splits[[nm]][1]
+    tbl$Topic[topic_blocks$start[k] + 1] <- splits[[nm]][2]
+  }
+}
+
+# Set the rows where the lines go
+
+topic_ends <- topic_blocks$start + topic_blocks$len - 1   
+cat_ends   <- cat_blocks$start   + cat_blocks$len   - 1   
+topic_only <- setdiff(topic_ends, c(cat_ends, nrow(tbl)))
+
+# Making the table
+
+tab <- tt(tbl, width = c(0.2, 0.55, 0.25)) |>
+  style_tt(i = 0, bold = TRUE, align = "c") |>         
+  style_tt(j = c(1, 3), bold = TRUE) |>                 
+  style_tt(i = topic_only, line = "b",
+           line_color = "gray60", line_width = 0.05) |> 
+  style_tt(i = cat_ends[-length(cat_ends)], line = "b",
+           line_color = "black", line_width = 0.15)     
+
+save_tt(tab, "outcome_clean.pdf", overwrite = TRUE)
+```
+
+## Making the Summary Table
+
+I tried to make the table directly summarize the questions on its own, but it would not work so I manually added the summary data.
+
+```{r}
+# Entering the summary data manually
+
+summary_tbl <- data.frame(
+  Category                  = c("MENA", "POC", "Not-Identity", "Total"),
+  `Foreign policy`          = c(6, 0, 1, 7),
+  `Political participation` = c(2, 0, 8, 10),
+  `Issue importance`        = c(0, 3, 4, 7),
+  Total                     = c(8, 3, 13, 24),
+  check.names = FALSE
+)
+
+n <- nrow(summary_tbl)
+
+# Making the table
+
+tab_summary <- tt(summary_tbl, width = c(0.2, 0.2, 0.25, 0.2, 0.15)) |>
+  style_tt(i = 0, bold = TRUE, align = "c") |>     
+  style_tt(j = 1, bold = TRUE) |>                   
+  style_tt(j = 2:5, align = "c") |>                
+  style_tt(j = 5, bold = TRUE) |>                   
+  style_tt(i = n, bold = TRUE, line = "t",
+           line_color = "black", line_width = 0.1)  
+
+save_tt(tab_summary, "summary.pdf", overwrite = TRUE)
+```
